@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>BSC Token Creator</title>
+  <script src="https://cdn.jsdelivr.net/npm/web3@1.8.0/dist/web3.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+    body { background: #0f0f23; color: #fff; line-height: 1.6; }
+    .container { max-width: 1000px; margin: 0 auto; padding: 20px; }
+    header { text-align: center; padding: 30px 0; }
+    h1 { font-size: 2.5rem; color: #00d1ff; }
+    .connect-wallet { text-align: center; margin: 20px 0; }
+    button { 
+      background: #00d1ff; color: #000; border: none; padding: 12px 24px; 
+      border-radius: 8px; font-weight: bold; cursor: pointer; transition: 0.3s;
+    }
+    button:hover { background: #00a8cc; }
+    button:disabled { background: #555; cursor: not-allowed; }
+    .form-section, .tokens-section { background: #1a1a2e; padding: 25px; border-radius: 12px; margin: 20px 0; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+    input, select { 
+      width: 100%; padding: 12px; background: #16213e; border: 1px solid #00d1ff; 
+      border-radius: 8px; color: #fff; font-size: 1rem;
+    }
+    label { display: block; margin-bottom: 8px; font-weight: 600; color: #00d1ff; }
+    .full-width { grid-column: span 2; }
+    .fee-info { background: #16213e; padding: 15px; border-radius: 8px; margin-top: 15px; text-align: center; }
+    .token-list { margin-top: 20px; }
+    .token-card { 
+      background: #16213e; padding: 15px; border-radius: 8px; margin-bottom: 10px; 
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .token-card a { color: #00d1ff; text-decoration: none; }
+    .loading { color: #00d1ff; font-style: italic; }
+    .error { color: #ff6b6b; }
+    .success { color: #51cf66; }
+    footer { text-align: center; padding: 30px 0; color: #777; font-size: 0.9rem; }
+    @media (max-width: 768px) { .form-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>BSC Token Creator</h1>
+      <p>Create BEP-20 tokens instantly on Binance Smart Chain</p>
+    </header>
+
+    <div class="connect-wallet">
+      <button id="connectBtn">Connect Wallet</button>
+      <p id="account" style="margin-top:10px;"></p>
+    </div>
+
+    <div class="fee-info">
+      <strong>Token Creation Fee: <span id="creationFee">Loading...</span></strong>
+    </div>
+
+    <div class="form-section">
+      <h2>Create New Token</h2>
+      <div class="form-grid">
+        <div><label>Token Name</label><input type="text" id="tokenName" placeholder="My Token" /></div>
+        <div><label>Token Symbol</label><input type="text" id="tokenSymbol" placeholder="MTK" /></div>
+        <div><label>Initial Supply</label><input type="number" id="initialSupply" placeholder="1000000" /></div>
+        <div><label>Decimals</label>
+          <select id="decimals">
+            <option value="18">18 (Recommended)</option>
+            <option value="9">9</option>
+            <option value="6">6</option>
+          </select>
+        </div>
+        <div class="full-width">
+          <button id="createBtn" style="width:100%; padding:15px; font-size:1.1rem;" disabled>Create Token (Pay Fee)</button>
+          <p id="txStatus" style="margin-top:10px; min-height:24px;"></p>
+        </div>
+      </div>
+    </div>
+
+    <div class="tokens-section">
+      <h2>All Created Tokens</h2>
+      <div id="allTokensList" class="token-list"><p class="loading">Loading...</p></div>
+    </div>
+
+    <div class="tokens-section">
+      <h2>My Tokens</h2>
+      <div id="myTokensList" class="token-list"><p class="loading">Connect wallet to view</p></div>
+    </div>
+
+    <footer>
+      Contract: <code>0xf652847AB10d72899ACcD2e78E61B386c1444D8c</code> |
+      <a href="https://bscscan.com/address/0xf652847AB10d72899ACcD2e78E61B386c1444D8c" target="_blank" style="color:#00d1ff;">BSCScan</a>
+    </footer>
+  </div>
+
+  <script>
+    const contractAddress = "0xf652847AB10d72899ACcD2e78E61B386c1444D8c";
+    const abi = [ /* Paste the FULL ABI from above here */ ];
+
+    // Paste the entire ABI array here (from BSCScan)
+    const verifiedABI = [
+      {"inputs":[],"stateMutability":"nonpayable","type":"constructor"},
+      {"anonymous":false,"inputs":[{"indexed":false,"internalType":"uint256","name":"newFee","type":"uint256"}],"name":"FeeUpdated","type":"event"},
+      {"anonymous":false,"inputs":[{"indexed":true,"internalType":"address","name":"owner","type":"address"},{"indexed":false,"internalType":"uint256","name":"amount","type":"uint256"}],"name":"FeesWithdrawn","type":"event"},
+      {"anonymous":false,"inputs":[{"indexed":true,"internalType":"address","name":"tokenAddress","type":"address"},{"indexed":true,"internalType":"address","name":"creator","type":"address"},{"indexed":false,"internalType":"string","name":"name","type":"string"},{"indexed":false,"internalType":"string","name":"symbol","type":"string"},{"indexed":false,"internalType":"uint256","name":"initialSupply","type":"uint256"},{"indexed":false,"internalType":"uint8","name":"decimals","type":"uint8"}],"name":"TokenCreated","type":"event"},
+      {"inputs":[{"internalType":"uint256","name":"","type":"uint256"}],"name":"allTokens","outputs":[{"internalType":"address","name":"","type":"address"}],"stateMutability":"view","type":"function"},
+      {"inputs":[{"internalType":"string","name":"tokenName","type":"string"},{"internalType":"string","name":"tokenSymbol","type":"string"},{"internalType":"uint256","name":"initialSupply","type":"uint256"},{"internalType":"uint8","name":"dec","type":"uint8"}],"name":"createToken","outputs":[{"internalType":"address","name":"","type":"address"}],"stateMutability":"payable","type":"function"},
+      {"inputs":[],"name":"creationFee","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function"},
+      {"inputs":[{"internalType":"address","name":"","type":"address"},{"internalType":"uint256","name":"","type":"uint256"}],"name":"creatorTokens","outputs":[{"internalType":"address","name":"","type":"address"}],"stateMutability":"view","type":"function"},
+      {"inputs":[],"name":"getAllTokens","outputs":[{"internalType":"address[]","name":"","type":"address[]"}],"stateMutability":"view","type":"function"},
+      {"inputs":[{"internalType":"address","name":"creator","type":"address"}],"name":"getTokensByCreator","outputs":[{"internalType":"address[]","name":"","type":"address[]"}],"stateMutability":"view","type":"function"},
+      {"inputs":[],"name":"owner","outputs":[{"internalType":"address","name":"","type":"address"}],"stateMutability":"view","type":"function"},
+      {"inputs":[{"internalType":"uint256","name":"newFee","type":"uint256"}],"name":"updateFee","outputs":[],"stateMutability":"nonpayable","type":"function"},
+      {"inputs":[],"name":"withdrawFees","outputs":[],"stateMutability":"nonpayable","type":"function"}
+    ];
+
+    let web3, contract, accounts;
+    const connectBtn = document.getElementById("connectBtn");
+    const accountDisplay = document.getElementById("account");
+    const createBtn = document.getElementById("createBtn");
+    const txStatus = document.getElementById("txStatus");
+    const creationFeeSpan = document.getElementById("creationFee");
+
+    // Switch to BSC
+    async function switchToBSC() {
+      try {
+        await ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x38' }] });
+      } catch (error) {
+        if (error.code === 4902) {
+          await ethereum.request({
+            method: 'wallet_addEthereumChain',
+            params: [{
+              chainId: '0x38',
+              chainName: 'Binance Smart Chain',
+              nativeCurrency: { name: 'BNB', symbol: 'BNB', decimals: 18 },
+              rpcUrls: ['https://bsc-dataseed.binance.org/'],
+              blockExplorerUrls: ['https://bscscan.com']
+            }]
+          });
+        }
+      }
+    }
+
+    // Connect Wallet
+    async function connectWallet() {
+      if (!window.ethereum) return alert("Install MetaMask!");
+      try {
+        await switchToBSC();
+        accounts = await ethereum.request({ method: 'eth_requestAccounts' });
+        web3 = new Web3(window.ethereum);
+        contract = new web3.eth.Contract(verifiedABI, contractAddress);
+
+        accountDisplay.innerHTML = `Connected: ${accounts[0].slice(0,6)}...${accounts[0].slice(-4)}`;
+        connectBtn.innerText = "Connected";
+        connectBtn.disabled = true;
+        createBtn.disabled = false;
+
+        await loadFee();
+        await loadAllTokens();
+        await loadMyTokens();
+      } catch (err) {
+        alert("Connection failed: " + err.message);
+      }
+    }
+
+    // Load Fee
+    async function loadFee() {
+      try {
+        const fee = await contract.methods.creationFee().call();
+        const feeBNB = web3.utils.fromWei(fee, 'ether');
+        creationFeeSpan.innerText = `${feeBNB} BNB`;
+      } catch (err) {
+        creationFeeSpan.innerHTML = `<span class="error">Fee not set (Owner: use updateFee)</span>`;
+      }
+    }
+
+    // Create Token
+    createBtn.onclick = async () => {
+      const name = document.getElementById("tokenName").value.trim();
+      const symbol = document.getElementById("tokenSymbol").value.trim().toUpperCase();
+      const supply = document.getElementById("initialSupply").value;
+      const dec = document.getElementById("decimals").value;
+
+      if (!name || !symbol || !supply) return txStatus.innerHTML = "<span class='error'>Fill all fields</span>";
+
+      txStatus.innerHTML = "<span class='loading'>Creating token...</span>";
+      try {
+        const fee = await contract.methods.creationFee().call();
+        const tx = await contract.methods.createToken(name, symbol, supply, dec).send({
+          from: accounts[0],
+          value: fee
+        });
+        txStatus.innerHTML = `<span class='success'>Token Created! <a href="https://bscscan.com/tx/${tx.transactionHash}" target="_blank">View Tx</a></span>`;
+        loadAllTokens(); loadMyTokens();
+      } catch (err) {
+        txStatus.innerHTML = `<span class='error'>Failed: ${err.message}</span>`;
+      }
+    };
+
+    // Load All Tokens
+    async function loadAllTokens() {
+      const list = document.getElementById("allTokensList");
+      try {
+        const tokens = await contract.methods.getAllTokens().call();
+        if (tokens.length === 0) return list.innerHTML = "<p>No tokens created yet.</p>";
+        list.innerHTML = "";
+        for (let addr of tokens) {
+          const token = new web3.eth.Contract([
+            {"inputs":[],"name":"name","outputs":[{"type":"string"}],"stateMutability":"view","type":"function"},
+            {"inputs":[],"name":"symbol","outputs":[{"type":"string"}],"stateMutability":"view","type":"function"},
+            {"inputs":[],"name":"totalSupply","outputs":[{"type":"uint256"}],"stateMutability":"view","type":"function"},
+            {"inputs":[],"name":"decimals","outputs":[{"type":"uint8"}],"stateMutability":"view","type":"function"}
+          ], addr);
+          try {
+            const [n, s, sup, d] = await Promise.all([token.methods.name().call(), token.methods.symbol().call(), token.methods.totalSupply().call(), token.methods.decimals().call()]);
+            list.innerHTML += `<div class="token-card"><div><strong>${n} (${s})</strong><br>Supply: ${(sup/(10**d)).toLocaleString()}<br><code>${addr}</code></div><a href="https://bscscan.com/address/${addr}" target="_blank">View</a></div>`;
+          } catch {}
+        }
+      } catch { list.innerHTML = "<p class='error'>Failed to load tokens</p>"; }
+    }
+
+    // Load My Tokens
+    async function loadMyTokens() {
+      const list = document.getElementById("myTokensList");
+      if (!accounts) return;
+      try {
+        const tokens = await contract.methods.getTokensByCreator(accounts[0]).call();
+        if (tokens.length === 0) return list.innerHTML = "<p>No tokens created by you.</p>";
+        list.innerHTML = "";
+        for (let addr of tokens) {
+          const token = new web3.eth.Contract([
+            {"inputs":[],"name":"name","outputs":[{"type":"string"}],"stateMutability":"view","type":"function"},
+            {"inputs":[],"name":"symbol","outputs":[{"type":"string"}],"stateMutability":"view","type":"function"}
+          ], addr);
+          const [n, s] = await Promise.all([token.methods.name().call(), token.methods.symbol().call()]);
+          list.innerHTML += `<div class="token-card"><div><strong>${n} (${s})</strong><br><code>${addr}</code></div><a href="https://bscscan.com/address/${addr}" target="_blank">View</a></div>`;
+        }
+      } catch { list.innerHTML = "<p class='error'>Failed to load your tokens</p>"; }
+    }
+
+    connectBtn.onclick = connectWallet;
+    window.onload = () => { if (window.ethereum?.selectedAddress) connectWallet(); };
+  </script>
+</body>
+</html>
